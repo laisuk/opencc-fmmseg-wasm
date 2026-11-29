@@ -588,6 +588,8 @@
                 <option value="utf-8" selected>UTF-8</option>
                 <option value="utf-16le">UTF-16 LE</option>
                 <option value="utf-16be">UTF-16 BE</option>
+                <option value="utf-32le">UTF-32 LE</option>
+                <option value="utf-32be">UTF-32 BE</option>
                 <option value="gb18030">GB18030 / GBK</option>
                 <option value="big5">Big5</option>
                 <option value="shift_jis">Shift-JIS</option>
@@ -706,7 +708,7 @@
 
     import {Annotation, EditorState, StateField} from "https://esm.sh/@codemirror/state";
     import {EditorView, keymap, lineNumbers} from "https://esm.sh/@codemirror/view";
-    import {defaultKeymap, history, historyKeymap} from "https://esm.sh/@codemirror/commands";
+    import {defaultKeymap, history, historyKeymap, isolateHistory} from "https://esm.sh/@codemirror/commands";
     import {detectCjkEncoding} from "./cjkEncodingDetector.js";
     import {loadDocumentExtractor} from "./pdf-helper/load.js";
     import {createPdfExtraction} from "./pdf-helper/pdfExtraction.js";
@@ -912,7 +914,6 @@
 
     let openedTextFileName = "";
     let openedTextFileBytes = null;
-    let preserveOpenedTextFile = false;
     let inputRevision = 0;
 
     function clearOpenedTextFile() {
@@ -978,25 +979,15 @@
         }
     }
 
+    const inputExtensions = editorExtensions(inputCount, false, () => {
+        inputRevision++;
+        clearOpenedTextFile();
+    });
     const editorLeft = createEditor(
-        document.getElementById("editor-left"),
-        "汉字转换测试",
-        false,
-        () => {
-            inputRevision++;
-            if (!preserveOpenedTextFile) {
-                clearOpenedTextFile();
-            }
-        },
-        inputCount
+        document.getElementById("editor-left"), "汉字转换测试", inputExtensions, inputCount
     );
-
     const editorRight = createEditor(
-        document.getElementById("editor-right"),
-        "",
-        true,
-        null,
-        outputCount
+        document.getElementById("editor-right"), "", editorExtensions(outputCount, true), outputCount
     );
 
     document.getElementById("normalizeBtn").disabled = true;
@@ -1045,39 +1036,31 @@
         console.error(err);
     }
 
-    function createEditor(parent, text, readOnly, onDocChanged = null, countElement = null) {
+    function editorExtensions(counter, readOnly, onDocChanged) {
         const extensions = [
             lineNumbers(),
-            history(),
-            keymap.of([
-                ...defaultKeymap,
-                ...historyKeymap
-            ]),
+            keymap.of(readOnly ? defaultKeymap : [...defaultKeymap, ...historyKeymap]),
             EditorView.lineWrapping,
             EditorView.editable.of(!readOnly),
             EditorState.readOnly.of(readOnly),
-            editorCharacterCount
+            editorCharacterCount,
+            EditorView.updateListener.of(update => {
+                if (!update.docChanged) return;
+                renderCount(counter, update.state);
+                onDocChanged?.();
+            })
         ];
+        if (!readOnly) extensions.push(history());
+        return extensions;
+    }
 
-        if (onDocChanged || countElement) {
-            extensions.push(
-                EditorView.updateListener.of(update => {
-                    if (!update.docChanged) return;
+    function renderCount(counter, state) {
+        counter.textContent = state.field(editorCharacterCount).toLocaleString();
+    }
 
-                    if (countElement) {
-                        const count = update.state.field(editorCharacterCount);
-                        countElement.textContent = count.toLocaleString();
-                    }
-                    onDocChanged?.();
-                })
-            );
-        }
-
+    function createEditor(parent, text, extensions, counter) {
         const state = EditorState.create({doc: text, extensions});
-        if (countElement) {
-            countElement.textContent = state.field(editorCharacterCount).toLocaleString();
-        }
-
+        renderCount(counter, state);
         return new EditorView({parent, state});
     }
 
@@ -1096,14 +1079,16 @@
         });
     }
 
-    function setInputEditorText(text, preserveFileBytes = false) {
-        preserveOpenedTextFile = preserveFileBytes;
+    function setInputEditorText(text) {
+        setEditorText(editorLeft, text, isolateHistory.of("full"));
+    }
 
-        try {
-            setEditorText(editorLeft, text);
-        } finally {
-            preserveOpenedTextFile = false;
-        }
+    function startInputSession(text) {
+        const state = EditorState.create({doc: text, extensions: inputExtensions});
+        editorLeft.setState(state);
+        inputRevision++;
+        renderCount(inputCount, state);
+        return state;
     }
 
     const textFile = document.getElementById("textFile");
@@ -1111,7 +1096,26 @@
     const autoDetectDropEncoding = document.getElementById("autoDetectDropEncoding");
 
     function decodeTextBytes(bytes, encoding) {
-        return new TextDecoder(encoding, {fatal: false}).decode(bytes);
+        if (encoding !== "utf-32le" && encoding !== "utf-32be") {
+            return new TextDecoder(encoding).decode(bytes);
+        }
+
+        const littleEndian = encoding === "utf-32le";
+        const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        let offset = data.byteLength >= 4 && data.getUint32(0, littleEndian) === 0xfeff ? 4 : 0;
+        let text = "";
+        for (; offset + 4 <= data.byteLength; offset += 4) {
+            const codePoint = data.getUint32(offset, littleEndian);
+            if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+                text += "\ufffd";
+            } else {
+                text += String.fromCodePoint(codePoint);
+            }
+        }
+        if (offset !== data.byteLength) {
+            text += "\ufffd";
+        }
+        return text;
     }
 
     function refreshOpenedTextFile() {
@@ -1121,11 +1125,10 @@
 
         try {
             const text = decodeTextBytes(openedTextFileBytes, textEncoding.value);
-            setInputEditorText(text, true);
-            editorLeft.focus();
+            const state = startInputSession(text);
 
             // CodeMirror collapses CRLF to LF. Keep the file status count for the decoded text.
-            const count = editorLeft.state.field(editorCharacterCount) + (text.length - editorLeft.state.doc.length);
+            const count = state.field(editorCharacterCount) + (text.length - state.doc.length);
             out.textContent =
                 `Opened ${openedTextFileName} as ${textEncoding.options[textEncoding.selectedIndex].text} ` +
                 `(${count.toLocaleString()} characters).`;
@@ -1144,10 +1147,9 @@
     const pdfExtraction = createPdfExtraction();
 
     function showOpenedDocument(file, text) {
-        setInputEditorText(text);
+        startInputSession(text);
         clearOpenedTextFile();
         openedFileName.textContent = file.name;
-        editorLeft.focus();
         out.textContent = `Opened ${file.name} (${inputCount.textContent} characters).`;
     }
 
@@ -1195,17 +1197,13 @@
                 throw new Error("Select a TXT, MD, EPUB, DOCX, ODT, or PDF file.");
             }
 
-            const detected = detectCjkEncoding(bytes);
-            if (detected.encoding === "utf-32le" || detected.encoding === "utf-32be") {
-                throw new Error(`Unsupported text encoding: ${detected.name}.`);
-            }
-            if (detected.detected) {
-                textEncoding.value = detected.encoding;
-            }
-
             openedTextFileName = file.name;
             openedTextFileBytes = bytes;
             openedFileName.textContent = file.name;
+            const detected = detectCjkEncoding(bytes);
+            if (detected.detected) {
+                textEncoding.value = detected.encoding;
+            }
             refreshOpenedTextFile();
         } catch (err) {
             if (request !== openFileRequest) return;
@@ -1366,9 +1364,6 @@
                 encodingSource = "manual";
                 if (autoDetectDropEncoding.checked) {
                     const detected = detectCjkEncoding(inputBytes);
-                    if (detected.encoding === "utf-32le" || detected.encoding === "utf-32be") {
-                        throw new Error(`Unsupported text encoding: ${detected.name}.`);
-                    }
                     if (!detected.detected) {
                         throw new Error("Unable to detect text encoding. Uncheck Auto-detect text encoding in Drop Zone and select an encoding manually.");
                     }
@@ -1612,9 +1607,9 @@
     };
 
     document.getElementById("clearInputBtn").onclick = () => {
-        setInputEditorText("");
+        startInputSession("");
+        clearOpenedTextFile();
         textEncoding.value = "utf-8";
-        // editorLeft.focus();
         out.textContent = "Input cleared.";
     };
 

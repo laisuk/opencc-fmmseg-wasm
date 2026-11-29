@@ -29,8 +29,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Browser demo text detection now handles BOM-less UTF-16 and CP932 extensions, rejects malformed legacy samples, and
-  reports UTF-32 BOMs as unsupported for decoding.
+- Browser demo text detection handles BOM-less UTF-16 and CP932 extensions and rejects malformed legacy samples.
+- Open File and Drop Zone decode UTF-32 LE and BE. Open File retains the bytes for manual encoding reload.
+- Opening or re-decoding input preserves focus. Opening, re-decoding, or clearing input starts a fresh undo history,
+  and the read-only output no longer keeps undo history.
 
 ---
 
