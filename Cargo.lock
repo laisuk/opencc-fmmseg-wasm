@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "opencc-fmmseg-wasm"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "crc32fast",
  "flate2",
