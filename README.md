@@ -956,8 +956,16 @@ opencc-fmmseg office -i input.docx -o output.docx -c s2t -p --keep-font
                             Examples:
                               --custom-dict hkphrasesrev:append:my_hk_dict.txt
                               --custom-dict stphrases:override:terms.txt
---in-enc <encoding>         Input encoding (default: utf8)
+--in-enc <encoding>         Input encoding (default: auto for files, UTF-8 for stdin)
 --out-enc <encoding>        Output encoding (default: utf8)
+-q, --quiet                 Suppress detection and completion messages
+```
+
+To build and try the local npm package from the repository root:
+
+```powershell
+.\scripts\prepare-npm.ps1
+node .\pkg\bin\opencc.js convert --help
 ```
 
 Supported conversion configs:

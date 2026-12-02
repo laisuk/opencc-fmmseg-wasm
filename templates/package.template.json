@@ -13,6 +13,7 @@
   },
   "files": [
     "bin/",
+    "cjkEncodingDetector.js",
     "opencc_fmmseg_wasm_bg.wasm",
     "opencc_fmmseg_wasm.js",
     "opencc_fmmseg_wasm.d.ts"

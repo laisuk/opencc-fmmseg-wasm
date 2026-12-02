@@ -7,8 +7,22 @@ param(
     [switch]$NoModules
 )
 
-$wasmTarget = if ($NoModules) { "no-modules" } else { "web" }
-$outDir = if ($NoModules) { "pkg-no-modules" } else { "pkg" }
+$wasmTarget = if ($NoModules)
+{
+    "no-modules"
+}
+else
+{
+    "web"
+}
+$outDir = if ($NoModules)
+{
+    "pkg-no-modules"
+}
+else
+{
+    "pkg"
+}
 
 $wasmPackArgs = @(
     "build",
@@ -17,37 +31,47 @@ $wasmPackArgs = @(
     "--release"
 )
 
-if ($Ruzstd) {
+if ($Ruzstd)
+{
     $wasmPackArgs += @("--", "--features", "ruzstd")
     Write-Host "Building with pure-Rust ZSTD dictionary decoding (ruzstd)." -ForegroundColor Cyan
-} else {
+}
+else
+{
     Write-Host "Building with CBOR dictionaries." -ForegroundColor Cyan
 }
 
 wasm-pack @wasmPackArgs
 
-if ($LASTEXITCODE -ne 0) {
+if ($LASTEXITCODE -ne 0)
+{
     exit $LASTEXITCODE
 }
 
-if ($NoModules) {
+if ($NoModules)
+{
     Write-Host "Standalone WASM build completed: $outDir" -ForegroundColor Green
     return
 }
 
-$src = ".\bin\opencc.js"
-$dst = ".\pkg\bin\opencc.js"
-
-New-Item -ItemType Directory -Force ".\pkg\bin" | Out-Null
-
-if (!(Test-Path $dst) -or ((Get-Item $src).LastWriteTime -gt (Get-Item $dst).LastWriteTime))
+function Update-PackageFile($sourcePath, $destinationPath)
 {
-    Copy-Item $src $dst -Force
-    Write-Host "Updated pkg/bin/opencc.js" -ForegroundColor Green
-}
-else
-{
-    Write-Host "No bin update needed." -ForegroundColor Blue
+    $sourceFile = Get-Item -LiteralPath $sourcePath
+    $destinationFile = Get-Item -LiteralPath $destinationPath -ErrorAction SilentlyContinue
+
+    if (!$destinationFile -or $sourceFile.LastWriteTimeUtc -gt $destinationFile.LastWriteTimeUtc)
+    {
+        Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+        Write-Host "Updated $destinationPath" -ForegroundColor Green
+    }
+    else
+    {
+        Write-Host "Up to date: $destinationPath" -ForegroundColor Blue
+    }
 }
 
-.\scripts\apply_package_template.ps1 $PackageNameMode
+$binDir = Join-Path $outDir "bin"
+New-Item -ItemType Directory -Force $binDir | Out-Null
+Update-PackageFile ".\bin\opencc.js" (Join-Path $binDir "opencc.js")
+Update-PackageFile ".\cjkEncodingDetector.js" (Join-Path $outDir "cjkEncodingDetector.js")
+& "$PSScriptRoot/apply_package_template.ps1" -PackageNameMode $PackageNameMode

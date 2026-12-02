@@ -4,11 +4,7 @@ import fs from "fs";
 import path from "path";
 import process from "process";
 
-import init, {
-    OpenccWasm,
-    DetofuLevelWasm,
-    NormalizeModeWasm
-} from "../opencc_fmmseg_wasm.js";
+import {detectCjkEncoding} from "../cjkEncodingDetector.js";
 
 const OFFICE_FORMATS = new Set([
     "docx",
@@ -20,21 +16,21 @@ const OFFICE_FORMATS = new Set([
     "epub"
 ]);
 
-let wasmInitialized = false;
-
-async function ensureWasmInitialized() {
-    if (wasmInitialized) {
-        return;
+async function loadWasm() {
+    // The npm package places the bindings beside bin/. Source checkouts use
+    // the local wasm-pack output directory instead.
+    const base = ["../", "../pkg/"]
+        .map(directory => new URL(directory, import.meta.url))
+        .find(directory => fs.existsSync(new URL("opencc_fmmseg_wasm.js", directory)));
+    if (!base) {
+        throw new Error("WASM build not found. Run scripts/prepare-npm.ps1 first.");
     }
 
-    const wasmPath = new URL("../opencc_fmmseg_wasm_bg.wasm", import.meta.url);
-    const wasmBytes = fs.readFileSync(wasmPath);
-
-    await init({
-        module_or_path: wasmBytes
+    const wasm = await import(new URL("opencc_fmmseg_wasm.js", base).href);
+    await wasm.default({
+        module_or_path: fs.readFileSync(new URL("opencc_fmmseg_wasm_bg.wasm", base))
     });
-
-    wasmInitialized = true;
+    return wasm;
 }
 
 function printHelp() {
@@ -66,12 +62,15 @@ Convert options:
                               Examples:
                                 --custom-dict hkphrasesrev:append:my_hk_dict.txt
                                 --custom-dict stphrases:override:terms.txt
-  --in-enc <encoding>         Input encoding (default: utf8)
+  --in-enc <encoding>         Input encoding (default: auto for files, UTF-8 for stdin)
   --out-enc <encoding>        Output encoding (default: utf8)
-  
+  -q, --quiet                 Suppress detection and completion messages
+
 Supported input encodings:
+  auto
   utf8
-  utf16le
+  utf16le, utf16be
+  utf32le, utf32be
   latin1
   ascii
   gb18030
@@ -178,20 +177,22 @@ function getArgs(args, shortName, longName) {
 }
 
 function validateEncoding(value, optionName) {
-    const encoding = String(value).trim().toLowerCase();
+    let encoding = String(value).trim().toLowerCase();
 
     if (optionName === "--in-enc") {
+        encoding = normalizeInputEncoding(encoding);
         const supported = new Set([
-            "utf8",
-            "utf16le",
+            "auto",
+            "utf-8",
+            "utf-16le",
+            "utf-16be",
+            "utf-32le",
+            "utf-32be",
             "latin1",
             "ascii",
             "gb18030",
-            "gbk",
-            "gb2312",
             "big5",
-            "shift_jis",
-            "shift-jis"
+            "shift_jis"
         ]);
 
         if (!supported.has(encoding)) {
@@ -383,58 +384,78 @@ function hasFlag(args, shortName, longName) {
     );
 }
 
-const TEXT_DECODER_ENCODINGS = new Set([
-    "big5",
-    "gb18030",
-    "shift_jis"
-]);
-
-function readInputText(filePath, encoding) {
-    const enc = normalizeInputEncoding(encoding);
-
-    const read = (path) => {
-        if (TEXT_DECODER_ENCODINGS.has(enc)) {
-            const buffer = fs.readFileSync(path);
-            return new TextDecoder(enc, {fatal: true}).decode(buffer);
-        }
-
-        return fs.readFileSync(path, enc);
-    };
-
-    if (!filePath) {
-        return read(0);
+function readInputText(filePath, encoding, quiet) {
+    if (filePath) {
+        validateInputFile(filePath);
     }
 
-    try {
-        return read(filePath);
-    } catch (err) {
-        if (err?.code === "ENOENT") {
-            throw new Error(`Input file not found: ${filePath}`);
+    const bytes = fs.readFileSync(filePath || 0);
+    const autoDetect = encoding === "auto" && Boolean(filePath) && bytes.length > 0;
+    const detected = detectCjkEncoding(autoDetect ? bytes : bytes.subarray(0, 4));
+    if (autoDetect) {
+        if (!detected.detected) {
+            throw new Error(`Could not determine the encoding of '${filePath}'. Specify it with --in-enc <encoding>.`);
         }
-
-        if (err?.code === "EISDIR") {
-            throw new Error(`Input path is not a file: ${filePath}`);
+        if (!quiet) {
+            console.error(`Detected input encoding: ${detected.name}.`);
         }
+    }
 
-        throw new Error(
-            `Cannot read input file ${filePath}: ${err?.message || err}`
-        );
+    const resolved = autoDetect || detected.bomSize > 0
+        ? detected.encoding
+        : encoding === "auto" ? "utf-8" : encoding;
+    const content = bytes.subarray(detected.bomSize);
+    switch (resolved) {
+        case "ascii":
+        case "latin1":
+            return content.toString(resolved);
+        case "utf-32le":
+        case "utf-32be":
+            return decodeUtf32(content, resolved === "utf-32le");
+        default:
+            return new TextDecoder(resolved, {
+                ignoreBOM: true,
+                fatal: resolved === "big5" || resolved === "gb18030" || resolved === "shift_jis"
+            }).decode(content);
     }
 }
 
-function normalizeInputEncoding(encoding) {
-    const enc = encoding.toLowerCase();
+function decodeUtf32(bytes, littleEndian) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let text = "";
+    let offset = 0;
+    for (; offset + 4 <= view.byteLength; offset += 4) {
+        const scalar = view.getUint32(offset, littleEndian);
+        text += scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff)
+            ? "\uFFFD"
+            : String.fromCodePoint(scalar);
+    }
+    return offset === view.byteLength ? text : text + "\uFFFD";
+}
 
-    switch (enc) {
+function normalizeInputEncoding(encoding) {
+    switch (encoding) {
+        case "utf8":
+            return "utf-8";
+        case "utf16":
+        case "utf-16":
+        case "utf16le":
+            return "utf-16le";
+        case "utf16be":
+            return "utf-16be";
+        case "utf32":
+        case "utf-32":
+        case "utf32le":
+            return "utf-32le";
+        case "utf32be":
+            return "utf-32be";
         case "gb2312":
         case "gbk":
             return "gb18030";
-
         case "shift-jis":
             return "shift_jis";
-
         default:
-            return enc;
+            return encoding;
     }
 }
 
@@ -498,7 +519,7 @@ function applyOutputExtension(outputFile, officeFormat) {
     return `${outputFile}.${officeFormat}`;
 }
 
-function parseDetofuLevel(value) {
+function parseDetofuLevel(value, DetofuLevelWasm) {
     if (value === null || value === undefined || value === true) {
         return DetofuLevelWasm.ExtB; // "all"
     }
@@ -555,7 +576,7 @@ async function runConvert(args) {
 
     const config = getArg(args, "-c", "--config", "s2t");
     const inEnc = validateEncoding(
-        getArg(args, null, "--in-enc", "utf8"),
+        getArg(args, null, "--in-enc", "auto"),
         "--in-enc"
     );
 
@@ -563,6 +584,7 @@ async function runConvert(args) {
         getArg(args, null, "--out-enc", "utf8"),
         "--out-enc"
     );
+    const quiet = hasFlag(args, "-q", "--quiet");
     const punct = hasFlag(args, "-p", "--punct");
     const keepIds = hasFlag(args, null, "--keep-ids");
     const normCompat = hasFlag(args, "-n", "--norm-compat");
@@ -570,6 +592,7 @@ async function runConvert(args) {
     const customDicts = getArgs(args, "-D", "--custom-dict")
         .map(parseCustomDictSpec);
 
+    const {OpenccWasm, DetofuLevelWasm} = await loadWasm();
     const detofuIndex = args.indexOf("--detofu");
     const detofuEnabled = detofuIndex !== -1;
     let detofuLevel = null;
@@ -578,13 +601,11 @@ async function runConvert(args) {
         const next = args[detofuIndex + 1];
 
         if (!next || next.startsWith("-")) {
-            detofuLevel = parseDetofuLevel("all");
+            detofuLevel = parseDetofuLevel("all", DetofuLevelWasm);
         } else {
-            detofuLevel = parseDetofuLevel(next);
+            detofuLevel = parseDetofuLevel(next, DetofuLevelWasm);
         }
     }
-
-    await ensureWasmInitialized();
 
     // const cc = new OpenccWasm(config);
     const cc = customDicts.length === 0
@@ -600,7 +621,7 @@ async function runConvert(args) {
         console.error("Input text to convert, <Ctrl+Z>/<Ctrl+D> to submit:");
     }
 
-    let inputText = readInputText(input, inEnc);
+    let inputText = readInputText(input, inEnc, quiet);
 
     if (normCompatExtended) {
         inputText = cc.normalizeCompatExtended(inputText);
@@ -619,7 +640,7 @@ async function runConvert(args) {
     const inFrom = input || "<stdin>";
     const outTo = output || "stdout";
 
-    if (process.stderr.isTTY) {
+    if (!quiet && process.stderr.isTTY) {
         if (!output && outputText && !outputText.endsWith("\n")) {
             console.error();
         }
@@ -655,6 +676,7 @@ async function runOffice(args) {
     const normCompat = hasFlag(args, "-n", "--norm-compat");
     const normCompatExtended = hasFlag(args, "-E", "--norm-compat-extended");
 
+    const {OpenccWasm, DetofuLevelWasm, NormalizeModeWasm} = await loadWasm();
     const normMode = normCompatExtended
         ? NormalizeModeWasm.CompatExtended
         : normCompat
@@ -669,8 +691,8 @@ async function runOffice(args) {
         const next = args[detofuIndex + 1];
 
         detofuLevel = (!next || next.startsWith("-"))
-            ? parseDetofuLevel("all")
-            : parseDetofuLevel(next);
+            ? parseDetofuLevel("all", DetofuLevelWasm)
+            : parseDetofuLevel(next, DetofuLevelWasm);
     }
 
     const customDicts = getArgs(args, "-D", "--custom-dict")
@@ -683,8 +705,6 @@ async function runOffice(args) {
     validateInputFile(input);
 
     const officeFormat = inferOfficeFormat(input, explicitFormat);
-
-    await ensureWasmInitialized();
 
     // const cc = new OpenccWasm(config);
     const cc = customDicts.length === 0

@@ -11,6 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Updated dictionary data.
+- Added auto-detect cjk text encoding for subcommand covert input.
 
 ---
 
