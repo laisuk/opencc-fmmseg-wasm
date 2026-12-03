@@ -6,7 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## \[0.5.7] - Unreleased
+## \[0.6.0] - Unreleased
 
 ### Changed
 
