@@ -6,11 +6,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [0.6.2] - Unreleased
+## [0.6.2] - 2026-12-13
 
 ### Changed
 
-- Update dictionary data.
+- Updated dictionary data.
+- Updated curated Unicode Compatibility mapping table.
+- feat(core): synced upstream second-scalar gate optimizations.
 
 ---
 
