@@ -128,8 +128,8 @@ siphasher 0.3.11 (MIT/Apache-2.0)
   https://crates.io/crates/siphasher/0.3.11
 siphasher 1.0.4 (MIT OR Apache-2.0)
   https://crates.io/crates/siphasher/1.0.4
-smallvec 1.16.5 (MIT OR Apache-2.0)
-  https://crates.io/crates/smallvec/1.16.5
+smallvec 1.16.6 (MIT OR Apache-2.0)
+  https://crates.io/crates/smallvec/1.16.6
 stable_deref_trait 1.2.1 (MIT OR Apache-2.0)
   https://crates.io/crates/stable_deref_trait/1.2.1
 string_cache 0.8.9 (MIT OR Apache-2.0)
@@ -1702,7 +1702,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-smallvec 1.16.5 (LICENSE-MIT)
+smallvec 1.16.6 (LICENSE-MIT)
 
 Copyright (c) 2018 The Servo Project Developers
 
