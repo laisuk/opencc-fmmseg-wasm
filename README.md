@@ -470,6 +470,20 @@ type WasmCustomDictSpec = {
 
 Each `pairs` entry is a `[source, target]` string tuple for the selected slot.
 
+The following character-level slots require exactly one Unicode scalar in both the source and replacement:
+
+- `STCharacters`, `TSCharacters`
+- `HKVariants`, `HKVariantsRev`, `TWVariants`, `TWVariantsRev`
+- `JPSCharacters`, `JPSCharactersRev`
+- `SealCharacters`, `SealCharactersRev`, `SealVariants`, `SealVariantsRev`
+- `STPunctuations`, `TSPunctuations`
+
+Identity mappings such as `["漢", "漢"]` and supplementary characters such as `["𠀀", "𠮷"]` are valid.
+Empty strings and multi-scalar strings (including combining sequences such as `"e\u0301"`) are invalid in these
+slots in both `Append` and `Override` modes. Invalid pairs cause `newWithCustomDicts` to throw a JavaScript error
+identifying the slot and invalid field. Phrase slots such as `STPhrases`, `TWVariantsPhrases`, and `JPSPhrases`
+support multi-scalar mappings. In-memory replacement strings are used as supplied.
+
 TypeScript example:
 
 ```typescript

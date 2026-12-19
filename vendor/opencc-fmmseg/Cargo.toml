@@ -40,8 +40,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 # Exact direct dependency pins to preserve behavior and Rust 2021/MSRV compatibility.
-rayon = { version = "=1.10", optional = true }
-rayon-core = { version = "=1.12", optional = true }
+rayon = { version = "1.10", optional = true }
+#rayon-core = { version = "=1.12", optional = true }
 
 regex = "1.13.2"
 serde = { version = "1.0", features = ["derive"] }
@@ -50,7 +50,7 @@ zstd = { version = "0.14", optional = true }
 
 [features]
 default = ["parallel"]
-parallel = ["dep:rayon", "dep:rayon-core"]
+parallel = ["dep:rayon"]
 # Compatibility alias: runtime decoding is now always pure Rust.
 ruzstd = []
 dictionary-build = ["dep:zstd"]

@@ -145,6 +145,9 @@ pub enum NormalizeModeWasm {
 ///
 /// `slot` selects the OpenCC dictionary slot, `pairs` contains source/replacement
 /// entries, and `mode` accepts `"Append"`/`"append"` or `"Override"`/`"override"`.
+/// Character, character-variant and punctuation slots require exactly one
+/// Unicode scalar in each source and replacement. Phrase slots support
+/// multi-scalar mappings.
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WasmCustomDictSpec {
@@ -266,6 +269,12 @@ impl OpenccWasm {
     /// `config` behaves like the main constructor and defaults to `"s2t"`.
     /// `specs` must be an array of objects containing `slot`, `pairs`, and an
     /// optional `mode`. Invalid specs throw a JavaScript error.
+    ///
+    /// Character, character-variant and punctuation slots require exactly one
+    /// Unicode scalar in each source and replacement in both modes. Supplementary
+    /// characters and identity mappings are valid. Empty strings and multi-scalar
+    /// sequences in these slots throw a JavaScript error identifying the slot and
+    /// invalid field. Phrase slots support multi-scalar mappings.
     #[wasm_bindgen(js_name = newWithCustomDicts)]
     pub fn new_with_custom_dicts(
         config: Option<String>,
