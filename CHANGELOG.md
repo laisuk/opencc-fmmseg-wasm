@@ -10,7 +10,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Updated dictionary data
+- Updated dictionary data.
+- Updated curated Unicode compatibility mapping table.
 - demo: Updated `pdf-helper` to v0.1.1
 - Synced the single-scalar custom dictionary validation from vendored upstream.
 
