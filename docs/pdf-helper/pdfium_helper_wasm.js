@@ -20,8 +20,7 @@ export function extract_docx(bytes) {
         var ptr2 = r0;
         var len2 = r1;
         if (r3) {
-            ptr2 = 0;
-            len2 = 0;
+            ptr2 = 0; len2 = 0;
             throw takeObject(r2);
         }
         deferred3_0 = ptr2;
@@ -53,8 +52,7 @@ export function extract_epub(bytes) {
         var ptr2 = r0;
         var len2 = r1;
         if (r3) {
-            ptr2 = 0;
-            len2 = 0;
+            ptr2 = 0; len2 = 0;
             throw takeObject(r2);
         }
         deferred3_0 = ptr2;
@@ -86,8 +84,7 @@ export function extract_odt(bytes) {
         var ptr2 = r0;
         var len2 = r1;
         if (r3) {
-            ptr2 = 0;
-            len2 = 0;
+            ptr2 = 0; len2 = 0;
             throw takeObject(r2);
         }
         deferred3_0 = ptr2;
@@ -124,8 +121,7 @@ export function filter_untrusted_overlay(text, ends, midpoints) {
         var ptr4 = r0;
         var len4 = r1;
         if (r3) {
-            ptr4 = 0;
-            len4 = 0;
+            ptr4 = 0; len4 = 0;
             throw takeObject(r2);
         }
         deferred5_0 = ptr4;
@@ -209,8 +205,7 @@ export function reflow_with_heading_regex(text, page_headers, compact, pattern) 
         var ptr3 = r0;
         var len3 = r1;
         if (r3) {
-            ptr3 = 0;
-            len3 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
         deferred4_0 = ptr3;
@@ -245,7 +240,7 @@ export function validate_heading_regex(pattern) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg_Error_2e59b1b37a9a34c3: function (arg0, arg1) {
+        __wbg_Error_2e59b1b37a9a34c3: function(arg0, arg1) {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return addHeapObject(ret);
         },
@@ -272,7 +267,6 @@ function dropObject(idx) {
 }
 
 let cachedDataViewMemory0 = null;
-
 function getDataViewMemory0() {
     if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)) {
         cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
@@ -281,7 +275,6 @@ function getDataViewMemory0() {
 }
 
 let cachedFloat32ArrayMemory0 = null;
-
 function getFloat32ArrayMemory0() {
     if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
         cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
@@ -295,7 +288,6 @@ function getStringFromWasm0(ptr, len) {
 }
 
 let cachedUint16ArrayMemory0 = null;
-
 function getUint16ArrayMemory0() {
     if (cachedUint16ArrayMemory0 === null || cachedUint16ArrayMemory0.byteLength === 0) {
         cachedUint16ArrayMemory0 = new Uint16Array(wasm.memory.buffer);
@@ -304,7 +296,6 @@ function getUint16ArrayMemory0() {
 }
 
 let cachedUint32ArrayMemory0 = null;
-
 function getUint32ArrayMemory0() {
     if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
         cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
@@ -313,7 +304,6 @@ function getUint32ArrayMemory0() {
 }
 
 let cachedUint8ArrayMemory0 = null;
-
 function getUint8ArrayMemory0() {
     if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
@@ -321,9 +311,7 @@ function getUint8ArrayMemory0() {
     return cachedUint8ArrayMemory0;
 }
 
-function getObject(idx) {
-    return heap[idx];
-}
+function getObject(idx) { return heap[idx]; }
 
 let heap = new Array(1024).fill(undefined);
 heap.push(undefined, null, true, false);
@@ -401,15 +389,14 @@ function takeObject(idx) {
     return ret;
 }
 
-let cachedTextDecoder = new TextDecoder('utf-8', {ignoreBOM: true, fatal: true});
+let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
 cachedTextDecoder.decode();
 const MAX_SAFARI_DECODE_BYTES = 2146435072;
 let numBytesDecoded = 0;
-
 function decodeText(ptr, len) {
     numBytesDecoded += len;
     if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
-        cachedTextDecoder = new TextDecoder('utf-8', {ignoreBOM: true, fatal: true});
+        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
         cachedTextDecoder.decode();
         numBytesDecoded = len;
     }
@@ -432,7 +419,6 @@ if (!('encodeInto' in cachedTextEncoder)) {
 let WASM_VECTOR_LEN = 0;
 
 let wasmModule, wasm;
-
 function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
@@ -455,9 +441,7 @@ async function __wbg_load(module, imports) {
                 if (validResponse && module.headers.get('Content-Type') !== 'application/wasm') {
                     console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
 
-                } else {
-                    throw e;
-                }
+                } else { throw e; }
             }
         }
 
@@ -467,7 +451,7 @@ async function __wbg_load(module, imports) {
         const instance = await WebAssembly.instantiate(module, imports);
 
         if (instance instanceof WebAssembly.Instance) {
-            return {instance, module};
+            return { instance, module };
         } else {
             return instance;
         }
@@ -475,10 +459,7 @@ async function __wbg_load(module, imports) {
 
     function expectedResponseType(type) {
         switch (type) {
-            case 'basic':
-            case 'cors':
-            case 'default':
-                return true;
+            case 'basic': case 'cors': case 'default': return true;
         }
         return false;
     }
@@ -525,9 +506,9 @@ async function __wbg_init(module_or_path) {
         module_or_path = fetch(module_or_path);
     }
 
-    const {instance, module} = await __wbg_load(await module_or_path, imports);
+    const { instance, module } = await __wbg_load(await module_or_path, imports);
 
     return __wbg_finalize_init(instance, module);
 }
 
-export {initSync, __wbg_init as default};
+export { initSync, __wbg_init as default };
