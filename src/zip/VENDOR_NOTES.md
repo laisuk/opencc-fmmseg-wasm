@@ -89,3 +89,12 @@ Do not treat removal from Cargo.lock as proof that an advisory is resolved.
   DOCX round trip and header mismatches in target and non-target entries.
 - The resolved WASM graph and Cargo.lock contain no external `zip`, `zopfli`,
   or `zlib-rs` package. No browser UI or cross-platform runtime testing was run.
+
+## DEFLATE encoder reuse
+
+Ported from opencc-fmmseg 4743864 with flate2 1.2.0 and rust_backend.
+Each writer caches one reset raw encoder. Reset finishes the entry before
+size accounting and detaches the output. Only the same level reuses the
+encoder. Stored entries may intervene. Decoders remain per entry.
+Regression tests compare fresh streams and cover level changes, Stored
+gaps, reverse reads, aborted writes and empty entries.

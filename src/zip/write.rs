@@ -46,6 +46,7 @@ use std::path::Path;
 use zstd::stream::write::Encoder as ZstdEncoder;
 
 enum MaybeEncrypted<W> {
+    Detached,
     Unencrypted(W),
     #[cfg(any())]
     Aes(AesWriter<W>),
@@ -56,6 +57,7 @@ impl<W> Debug for MaybeEncrypted<W> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         // Don't print W, since it may be a huge Vec<u8>
         f.write_str(match self {
+            MaybeEncrypted::Detached => "Detached",
             MaybeEncrypted::Unencrypted(_) => "Unencrypted",
             #[cfg(any())]
             MaybeEncrypted::Aes(_) => "AES",
@@ -67,6 +69,7 @@ impl<W> Debug for MaybeEncrypted<W> {
 impl<W: Write> Write for MaybeEncrypted<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
+            MaybeEncrypted::Detached => Err(io::ErrorKind::BrokenPipe.into()),
             MaybeEncrypted::Unencrypted(w) => w.write(buf),
             #[cfg(any())]
             MaybeEncrypted::Aes(w) => w.write(buf),
@@ -75,6 +78,7 @@ impl<W: Write> Write for MaybeEncrypted<W> {
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
+            MaybeEncrypted::Detached => Err(io::ErrorKind::BrokenPipe.into()),
             MaybeEncrypted::Unencrypted(w) => w.flush(),
             #[cfg(any())]
             MaybeEncrypted::Aes(w) => w.flush(),
@@ -87,7 +91,7 @@ enum GenericZipWriter<W: Write + Seek> {
     Closed,
     Storer(MaybeEncrypted<W>),
 
-    Deflater(DeflateEncoder<MaybeEncrypted<W>>),
+    Deflater(DeflateEncoder<MaybeEncrypted<W>>, u32),
     #[cfg(any())]
     ZopfliDeflater(zopfli::DeflateEncoder<MaybeEncrypted<W>>),
     #[cfg(any())]
@@ -106,7 +110,7 @@ impl<W: Write + Seek> Debug for GenericZipWriter<W> {
             Closed => f.write_str("Closed"),
             Storer(w) => f.write_fmt(format_args!("Storer({w:?})")),
 
-            GenericZipWriter::Deflater(w) => {
+            GenericZipWriter::Deflater(w, _) => {
                 f.write_fmt(format_args!("Deflater({:?})", w.get_ref()))
             }
             #[cfg(any())]
@@ -156,6 +160,7 @@ pub(crate) mod zip_writer {
     /// ```
     pub struct ZipWriter<W: Write + Seek> {
         pub(super) inner: GenericZipWriter<W>,
+        pub(super) spare: super::SpareEncoder<W>,
         pub(super) files: IndexMap<Box<str>, ZipFileData>,
         pub(super) stats: ZipWriterStats,
         pub(super) writing_to_file: bool,
@@ -626,6 +631,7 @@ impl<A: Read + Write + Seek> ZipWriter<A> {
         let shared = ZipArchive::get_metadata(config, &mut readwriter)?;
 
         Ok(ZipWriter {
+            spare: None,
             inner: Storer(MaybeEncrypted::Unencrypted(readwriter)),
             files: shared.files,
             stats: Default::default(),
@@ -783,6 +789,7 @@ impl<W: Write + Seek> ZipWriter<W> {
     /// [`ZipWriter::is_writing_file`] to determine if the file remains open.
     pub fn new(inner: W) -> ZipWriter<W> {
         ZipWriter {
+            spare: None,
             inner: Storer(MaybeEncrypted::Unencrypted(inner)),
             files: IndexMap::new(),
             stats: Default::default(),
@@ -1051,7 +1058,7 @@ impl<W: Write + Seek> ZipWriter<W> {
             #[cfg(any())]
             None,
         )?;
-        self.inner.switch_to(make_plain_writer)?;
+        self.inner.switch_to(make_plain_writer, &mut self.spare)?;
         self.switch_to_non_encrypting_writer()?;
         let writer = self.inner.get_plain();
 
@@ -1125,7 +1132,7 @@ impl<W: Write + Seek> ZipWriter<W> {
             #[cfg(any())]
             None,
         )?;
-        self.inner.switch_to(make_plain_writer)?;
+        self.inner.switch_to(make_plain_writer, &mut self.spare)?;
         self.switch_to_non_encrypting_writer()?;
         // Make sure this is the last file, and that no shallow copies of it remain; otherwise we'd
         // overwrite a valid file and corrupt the archive
@@ -1163,7 +1170,7 @@ impl<W: Write + Seek> ZipWriter<W> {
             options.zopfli_buffer_size,
         )?;
         self.start_entry(name, options, None)?;
-        let result = self.inner.switch_to(make_new_self);
+        let result = self.inner.switch_to(make_new_self, &mut self.spare);
         self.ok_or_abort_file(result)?;
         self.writing_raw = false;
         Ok(())
@@ -1591,7 +1598,9 @@ impl<W: Write + Seek> Drop for ZipWriter<W> {
     }
 }
 
-type SwitchWriterFunction<W> = Box<dyn FnOnce(MaybeEncrypted<W>) -> GenericZipWriter<W>>;
+type SpareEncoder<W> = Option<(DeflateEncoder<MaybeEncrypted<W>>, u32)>;
+type SwitchWriterFunction<W> =
+    Box<dyn FnOnce(MaybeEncrypted<W>, &mut SpareEncoder<W>) -> GenericZipWriter<W>>;
 
 impl<W: Write + Seek> GenericZipWriter<W> {
     fn prepare_next_writer(
@@ -1614,7 +1623,7 @@ impl<W: Write + Seek> GenericZipWriter<W> {
                     if compression_level.is_some() {
                         Err(UnsupportedArchive("Unsupported compression level"))
                     } else {
-                        Ok(Box::new(|bare| Storer(bare)))
+                        Ok(Box::new(|bare, _| Storer(bare)))
                     }
                 }
 
@@ -1674,11 +1683,17 @@ impl<W: Write + Seek> GenericZipWriter<W> {
                     }
 
                     {
-                        Ok(Box::new(move |bare| {
-                            GenericZipWriter::Deflater(DeflateEncoder::new(
-                                bare,
-                                Compression::new(level),
-                            ))
+                        Ok(Box::new(move |bare, spare| {
+                            if let Some((mut encoder, _)) =
+                                spare.take().filter(|(_, previous)| *previous == level)
+                            {
+                                *encoder.get_mut() = bare;
+                                return GenericZipWriter::Deflater(encoder, level);
+                            }
+                            GenericZipWriter::Deflater(
+                                DeflateEncoder::new(bare, Compression::new(level)),
+                                level,
+                            )
                         }))
                     }
                 }
@@ -1735,11 +1750,21 @@ impl<W: Write + Seek> GenericZipWriter<W> {
         }
     }
 
-    fn switch_to(&mut self, make_new_self: SwitchWriterFunction<W>) -> ZipResult<()> {
+    fn switch_to(
+        &mut self,
+        make_new_self: SwitchWriterFunction<W>,
+        spare: &mut SpareEncoder<W>,
+    ) -> ZipResult<()> {
         let bare = match mem::replace(self, Closed) {
             Storer(w) => w,
 
-            GenericZipWriter::Deflater(w) => w.finish()?,
+            GenericZipWriter::Deflater(mut w, level) => {
+                // Finish this entry before measuring its size. The cached encoder
+                // owns no output and starts its next stream with empty history.
+                let bare = w.reset(MaybeEncrypted::Detached)?;
+                *spare = Some((w, level));
+                bare
+            }
             #[cfg(any())]
             GenericZipWriter::ZopfliDeflater(w) => w.finish()?,
             #[cfg(any())]
@@ -1761,7 +1786,7 @@ impl<W: Write + Seek> GenericZipWriter<W> {
                 .into());
             }
         };
-        *self = make_new_self(bare);
+        *self = make_new_self(bare, spare);
         Ok(())
     }
 
@@ -1769,7 +1794,7 @@ impl<W: Write + Seek> GenericZipWriter<W> {
         match self {
             Storer(w) => Some(w as &mut dyn Write),
 
-            GenericZipWriter::Deflater(w) => Some(w as &mut dyn Write),
+            GenericZipWriter::Deflater(w, _) => Some(w as &mut dyn Write),
             #[cfg(any())]
             GenericZipWriter::ZopfliDeflater(w) => Some(w as &mut dyn Write),
             #[cfg(any())]
