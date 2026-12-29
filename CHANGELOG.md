@@ -12,7 +12,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - Updated dictionary data.
 - Updated `flate2` to v1.2.0.
-- emo: Updated `pdf-helper` to v0.1.2
+- emo: Updated `pdf-helper` to v0.1.3
 
 ---
 
